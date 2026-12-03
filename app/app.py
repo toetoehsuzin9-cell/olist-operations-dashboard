@@ -185,7 +185,8 @@ st.markdown(
         width: 100%;
         align-items: center;
     }
-    [data-testid="stSidebar"] [role="radiogroup"] label > div:first-child {
+    [data-testid="stSidebar"] [role="radiogroup"] label > div:first-child,
+    [data-testid="stSidebar"] label[data-baseweb="radio"] > div:first-child {
         display: none !important;
     }
     [data-testid="stSidebar"] [role="radiogroup"] label:hover {
@@ -195,18 +196,6 @@ st.markdown(
         font-weight: 600 !important;
         font-size: 14px !important;
     }
-    [data-testid="stSidebar"] [role="radiogroup"] label::before {
-        font-family: 'Material Symbols Outlined';
-        font-size: 20px;
-        margin-right: 10px;
-        color: #464553;
-        content: 'dashboard';
-        font-feature-settings: 'liga';
-    }
-    [data-testid="stSidebar"] [role="radiogroup"] > label:nth-of-type(2)::before { content: 'science'; }
-    [data-testid="stSidebar"] [role="radiogroup"] > label:nth-of-type(3)::before { content: 'storefront'; }
-    [data-testid="stSidebar"] [role="radiogroup"] > label:nth-of-type(4)::before { content: 'cleaning_services'; }
-    [data-testid="stSidebar"] [role="radiogroup"] > label:nth-of-type(5)::before { content: 'smart_toy'; }
 
     [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
         background-color: #1F108E !important;
@@ -214,10 +203,6 @@ st.markdown(
     }
     [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {
         color: #FFFFFF !important;
-    }
-    [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked)::before {
-        color: #FFFFFF;
-        font-variation-settings: 'FILL' 1;
     }
 
     /* robot card in sidebar */
@@ -406,6 +391,8 @@ st.markdown(
     /* ---------- CHART CARDS ---------- */
 
     [data-testid="stPlotlyChart"] {
+        overflow: hidden !important;
+        margin-bottom: 1rem;
         background-color: #FFFFFF !important;
         border: 1px solid rgba(200, 196, 213, 0.6) !important;
         border-radius: 16px !important;
@@ -805,6 +792,7 @@ def style_fig(fig, title, sub=None, height=380, legend=False):
     )
 
     fig.update_xaxes(
+        automargin=True,
         showgrid=False,
         zeroline=False,
         linecolor=C["outline"],
@@ -813,6 +801,7 @@ def style_fig(fig, title, sub=None, height=380, legend=False):
     )
 
     fig.update_yaxes(
+        automargin=True,
         gridcolor=C["grid"],
         zeroline=False,
         tickfont=dict(family=FONT_MONO, size=11),
@@ -1468,6 +1457,14 @@ PAGES = [
     "Ask the data",
 ]
 
+PAGE_ICONS = {
+    "Dashboard": "📊",
+    "Statistical Test": "🧪",
+    "Seller Lookup": "🏪",
+    "Data Cleaning": "🧹",
+    "Ask the data": "🤖",
+}
+
 if "page" not in st.session_state:
     st.session_state.page = "Dashboard"
 
@@ -1495,6 +1492,7 @@ page = st.sidebar.radio(
     PAGES,
     key="page",
     label_visibility="collapsed",
+    format_func=lambda name: f"{PAGE_ICONS[name]}  {name}",
 )
 
 _robot = robot_b64()
@@ -1853,7 +1851,7 @@ if page == "Dashboard":
     # CHART ROW 1  (7 / 5)
     # ========================================================
 
-    left, right = st.columns([7, 5], gap="medium")
+    left = right = st.container()
 
     with left:
 
@@ -1979,7 +1977,7 @@ if page == "Dashboard":
     # CHART ROW 2  (5 / 7)
     # ========================================================
 
-    left, right = st.columns([5, 7], gap="medium")
+    left = right = st.container()
 
     with left:
 
@@ -2054,7 +2052,7 @@ if page == "Dashboard":
     # CHART ROW 3  (7 / 5)  - late-rate trend + delay severity
     # ========================================================
 
-    left, right = st.columns([7, 5], gap="medium")
+    left = right = st.container()
 
     with left:
 
