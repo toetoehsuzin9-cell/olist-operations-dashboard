@@ -32,11 +32,13 @@ st.markdown(
     """
     <style>
 
+    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap');
+
     /* ---------- MAIN PAGE ---------- */
 
     .stApp,
     [data-testid="stAppViewContainer"] {
-        background-color: #F3F6FA !important;
+        background: linear-gradient(135deg, #F7F6FF 0%, #EEF3FF 100%) !important;
     }
 
     .block-container {
@@ -51,8 +53,8 @@ st.markdown(
     .stApp h1,
     [data-testid="stAppViewContainer"] h1,
     [data-testid="stHeadingWithActionElements"] h1 {
-        color: #173B70 !important;
-        -webkit-text-fill-color: #173B70 !important;
+        color: #23179A !important;
+        -webkit-text-fill-color: #23179A !important;
         font-size: 3.25rem !important;
         font-weight: 800 !important;
         line-height: 1.08 !important;
@@ -63,8 +65,8 @@ st.markdown(
 
     .stApp h2,
     .stApp h3 {
-        color: #173B70 !important;
-        -webkit-text-fill-color: #173B70 !important;
+        color: #23179A !important;
+        -webkit-text-fill-color: #23179A !important;
         font-weight: 700 !important;
     }
 
@@ -73,7 +75,7 @@ st.markdown(
 
     [data-testid="stSidebar"] {
         background-color: #FFFFFF !important;
-        border-right: 1px solid #E1E8F0 !important;
+        border-right: 1px solid #E6E3F6 !important;
     }
 
     [data-testid="stSidebar"] > div:first-child {
@@ -83,13 +85,13 @@ st.markdown(
     [data-testid="stSidebar"] h1,
     [data-testid="stSidebar"] h2,
     [data-testid="stSidebar"] h3 {
-        color: #173B70 !important;
-        -webkit-text-fill-color: #173B70 !important;
+        color: #23179A !important;
+        -webkit-text-fill-color: #23179A !important;
     }
 
     [data-testid="stSidebar"] label,
     [data-testid="stSidebar"] p {
-        color: #294E78 !important;
+        color: #3B3B6B !important;
     }
 
 
@@ -102,7 +104,7 @@ st.markdown(
     }
 
     [data-testid="stSidebar"] [role="radiogroup"] label:hover {
-        background-color: #EAF3FB !important;
+        background-color: #EEEBFF !important;
     }
 
 
@@ -111,16 +113,16 @@ st.markdown(
     [data-testid="stSidebar"]
     [data-testid="stDateInput"]
     [data-baseweb="input"] {
-        background-color: #EAF3FB !important;
-        border: 1px solid #BFD4E8 !important;
+        background-color: #EEEBFF !important;
+        border: 1px solid #CBC6F0 !important;
         border-radius: 12px !important;
     }
 
     [data-testid="stSidebar"]
     [data-testid="stDateInput"]
     input {
-        background-color: #EAF3FB !important;
-        color: #294E78 !important;
+        background-color: #EEEBFF !important;
+        color: #3B3B6B !important;
     }
 
 
@@ -128,27 +130,27 @@ st.markdown(
 
     [data-testid="stSidebar"]
     div[data-baseweb="select"] {
-        background-color: #EAF3FB !important;
+        background-color: #EEEBFF !important;
         border-radius: 12px !important;
     }
 
     [data-testid="stSidebar"]
     [data-baseweb="select"] > div {
-        background-color: #EAF3FB !important;
-        border: 1px solid #BFD4E8 !important;
+        background-color: #EEEBFF !important;
+        border: 1px solid #CBC6F0 !important;
         border-radius: 12px !important;
     }
 
     [data-testid="stSidebar"]
     [data-baseweb="select"] input {
-        background-color: #EAF3FB !important;
-        color: #294E78 !important;
+        background-color: #EEEBFF !important;
+        color: #3B3B6B !important;
     }
 
     [data-testid="stSidebar"]
     span[data-baseweb="tag"] {
-        background-color: #D8EAF9 !important;
-        color: #173B70 !important;
+        background-color: #DDD8FF !important;
+        color: #23179A !important;
     }
 
 
@@ -156,21 +158,21 @@ st.markdown(
 
     [data-testid="stMetric"] {
         background-color: #FFFFFF !important;
-        border: 1px solid #DDE7F0 !important;
+        border: 1px solid #E3E0F7 !important;
         border-radius: 18px !important;
         padding: 20px 24px !important;
         min-height: 125px !important;
-        box-shadow: 0 4px 14px rgba(23, 59, 112, 0.06);
+        box-shadow: 0 4px 14px rgba(35, 23, 154, 0.06);
     }
 
     [data-testid="stMetricLabel"] {
-        color: #697689 !important;
+        color: #6B6B8D !important;
         font-size: 16px !important;
     }
 
     [data-testid="stMetricValue"] {
-        color: #173B70 !important;
-        -webkit-text-fill-color: #173B70 !important;
+        color: #23179A !important;
+        -webkit-text-fill-color: #23179A !important;
         font-weight: 800 !important;
         font-size: 30px !important;
     }
@@ -180,10 +182,10 @@ st.markdown(
 
     [data-testid="stPlotlyChart"] {
         background-color: #FFFFFF !important;
-        border: 1px solid #DDE7F0 !important;
+        border: 1px solid #E3E0F7 !important;
         border-radius: 18px !important;
         padding: 10px !important;
-        box-shadow: 0 4px 14px rgba(23, 59, 112, 0.05);
+        box-shadow: 0 4px 14px rgba(35, 23, 154, 0.05);
     }
 
 
@@ -191,7 +193,7 @@ st.markdown(
 
     .stButton button,
     .stDownloadButton button {
-        background-color: #5E8FC2 !important;
+        background-color: #3B35B3 !important;
         color: #FFFFFF !important;
         border: none !important;
         border-radius: 12px !important;
@@ -201,7 +203,7 @@ st.markdown(
 
     .stButton button:hover,
     .stDownloadButton button:hover {
-        background-color: #4779AA !important;
+        background-color: #2D26A6 !important;
         color: #FFFFFF !important;
     }
 
@@ -213,6 +215,66 @@ st.markdown(
         overflow: hidden;
     }
 
+
+
+    /* ---------- DESIGN REFRESH ---------- */
+
+    .stApp h1,
+    .stApp h2,
+    .stApp h3,
+    [data-testid="stMetricValue"],
+    .hero-title {
+        font-family: 'Space Grotesk', sans-serif !important;
+    }
+
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #FFFFFF 0%, #F3F0FF 100%) !important;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
+        background-color: #23179A !important;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {
+        color: #FFFFFF !important;
+    }
+
+    [data-testid="stMetric"],
+    [data-testid="stPlotlyChart"] {
+        border-radius: 20px !important;
+    }
+
+    .hero {
+        background: linear-gradient(120deg, #23179A 0%, #3B35B3 100%);
+        border-radius: 22px;
+        padding: 28px 34px;
+        margin-bottom: 1.1rem;
+        box-shadow: 0 8px 22px rgba(35, 23, 154, 0.18);
+    }
+
+    .hero-pill {
+        display: inline-block;
+        background: rgba(255, 255, 255, 0.16);
+        color: #FFFFFF;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 12px;
+        border-radius: 999px;
+        margin-bottom: 10px;
+    }
+
+    .hero-title {
+        color: #FFFFFF;
+        font-size: 2.5rem;
+        font-weight: 700;
+        line-height: 1.1;
+        margin-bottom: 8px;
+    }
+
+    .hero-sub {
+        color: #E4E1FF;
+        font-size: 1.02rem;
+    }
 
     footer {
         visibility: hidden;
@@ -764,6 +826,10 @@ st.sidebar.markdown(
     "## 📦 Olist Operations"
 )
 
+st.sidebar.caption(
+    "Brazilian e-commerce analytics"
+)
+
 page = st.sidebar.radio(
     "Page",
     [
@@ -786,13 +852,18 @@ if page == "Dashboard":
     # HEADER
     # --------------------------------------------------------
 
-    st.title(
-        "Olist Operations Dashboard"
-    )
-
-    st.caption(
-        "Late Deliveries, Low Stars · "
-        "Delivery performance, revenue and customer experience"
+    st.markdown(
+        """
+        <div class="hero">
+            <div class="hero-pill">Olist Operations Analytics</div>
+            <div class="hero-title">Olist Operations Dashboard</div>
+            <div class="hero-sub">
+                Late Deliveries, Low Stars · Delivery performance,
+                revenue and customer experience
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     # --------------------------------------------------------
@@ -958,22 +1029,22 @@ if page == "Dashboard":
     )
 
     k1.metric(
-        "Orders",
+        "📦 Orders",
         f"{total_orders:,}",
     )
 
     k2.metric(
-        "Revenue",
+        "💰 Revenue",
         f"{total_revenue / 1_000_000:.1f}M BRL",
     )
 
     k3.metric(
-        "On-time rate",
+        "🚚 On-time rate",
         f"{on_time_rate:.1f}%",
     )
 
     k4.metric(
-        "Avg review",
+        "⭐ Avg review",
         (
             f"{avg_review:.2f}"
             if pd.notna(avg_review)
@@ -1156,8 +1227,8 @@ if page == "Dashboard":
             "variable": "",
         },
         color_discrete_sequence=[
-            "#173B70",
-            "#6995C7",
+            "#23179A",
+            "#10A37F",
         ],
     )
 
@@ -1183,7 +1254,7 @@ if page == "Dashboard":
             x=0,
         ),
         title_font=dict(
-            color="#173B70",
+            color="#23179A",
             size=21,
         ),
     )
@@ -1193,10 +1264,19 @@ if page == "Dashboard":
         use_container_width=True,
     )
 
+    state_plot = state_chart.sort_values(
+        "late_rate"
+    ).copy()
+
+    # Highlight the three highest late rates (data decides the order)
+    state_plot["tier"] = "Other states"
+    state_plot.iloc[
+        -3:,
+        state_plot.columns.get_loc("tier"),
+    ] = "Highest 3"
+
     fig_state = px.bar(
-        state_chart.sort_values(
-            "late_rate"
-        ),
+        state_plot,
         x="late_rate",
         y="customer_state",
         orientation="h",
@@ -1208,9 +1288,18 @@ if page == "Dashboard":
             "customer_state":
                 "",
         },
-        color_discrete_sequence=[
-            "#5E8FC2"
-        ],
+        color="tier",
+        color_discrete_map={
+            "Highest 3": "#C0392B",
+            "Other states": "#23179A",
+        },
+    )
+
+    fig_state.update_yaxes(
+        categoryorder="array",
+        categoryarray=list(
+            state_plot["customer_state"]
+        ),
     )
 
     fig_state.update_traces(
@@ -1219,6 +1308,7 @@ if page == "Dashboard":
     )
 
     fig_state.update_layout(
+        showlegend=False,
         height=390,
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
@@ -1229,7 +1319,7 @@ if page == "Dashboard":
             b=35,
         ),
         title_font=dict(
-            color="#173B70",
+            color="#23179A",
             size=21,
         ),
     )
@@ -1259,9 +1349,16 @@ if page == "Dashboard":
             "average_review":
                 "Average review",
         },
-        color_discrete_sequence=[
-            "#6995C7"
-        ],
+        color="delay_group",
+        category_orders={
+            "delay_group": DELAY_ORDER,
+        },
+        color_discrete_map={
+            "On time": "#0B9A73",
+            "1-7 days late": "#E08A45",
+            "8-30 days late": "#C0392B",
+            "30+ days late": "#8E2B5A",
+        },
     )
 
     fig_review.update_traces(
@@ -1274,6 +1371,7 @@ if page == "Dashboard":
     )
 
     fig_review.update_layout(
+        showlegend=False,
         height=390,
         plot_bgcolor="#FFFFFF",
         paper_bgcolor="#FFFFFF",
@@ -1284,7 +1382,7 @@ if page == "Dashboard":
             b=35,
         ),
         title_font=dict(
-            color="#173B70",
+            color="#23179A",
             size=21,
         ),
     )
@@ -1308,7 +1406,7 @@ if page == "Dashboard":
                 "",
         },
         color_discrete_sequence=[
-            "#173B70"
+            "#23179A"
         ],
     )
 
@@ -1323,7 +1421,7 @@ if page == "Dashboard":
             b=35,
         ),
         title_font=dict(
-            color="#173B70",
+            color="#23179A",
             size=21,
         ),
     )
@@ -1589,7 +1687,7 @@ elif page == "Statistical Test":
             "on-time vs late"
         ),
         color_discrete_sequence=[
-            "#5E8FC2"
+            "#3B35B3"
         ],
     )
 
@@ -1607,7 +1705,7 @@ elif page == "Statistical Test":
         plot_bgcolor="white",
         paper_bgcolor="white",
         title_font=dict(
-            color="#173B70"
+            color="#23179A"
         ),
     )
 
@@ -1811,7 +1909,7 @@ elif page == "Seller Lookup":
         text="Late rate (%)",
         title="Late rate comparison",
         color_discrete_sequence=[
-            "#173B70"
+            "#23179A"
         ],
     )
 
@@ -1845,7 +1943,7 @@ elif page == "Seller Lookup":
         text="Average review",
         title="Review score comparison",
         color_discrete_sequence=[
-            "#6995C7"
+            "#7C74D6"
         ],
     )
 
