@@ -2023,11 +2023,15 @@ def seller_lookup_tab(seller_orders, seller_counts, hero_slot):
     with control_left:
 
         min_orders = st.slider(
-            "Minimum seller orders",
+            "Hide small sellers (minimum orders)",
             min_value=1,
             max_value=100,
             value=30,
             key="lookup_min_orders",
+            help=(
+                "Only filters the seller list below. Sellers with very few "
+                "orders have unreliable late rates, so you can hide them."
+            ),
         )
 
     eligible_sellers = (
@@ -2256,13 +2260,8 @@ def worst_sellers_tab(seller_orders):
 
     platform_rate = ALL_ORDERS["is_late"].mean() * 100
 
-    min_orders = st.slider(
-        "Minimum orders per seller",
-        min_value=10,
-        max_value=200,
-        value=30,
-        key="rank_min_orders",
-    )
+    # Q5 is defined as "at least 30 orders" in the brief and the notebook
+    min_orders = 30
 
     result = worst_seller_stats(sellers, min_orders)
 
