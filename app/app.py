@@ -1942,8 +1942,10 @@ def brazil_map(df, value_col, label, scale, title, sub, height=520):
         )
 
         fig.update_geos(
-            fitbounds="locations",
             visible=False,
+            projection_type="mercator",
+            lonaxis_range=[-74, -33],
+            lataxis_range=[-34, 6],
             bgcolor="#FFFFFF",
         )
 
@@ -1988,8 +1990,12 @@ def brazil_map(df, value_col, label, scale, title, sub, height=520):
     style_fig(fig, title, sub, height=height)
 
     fig.update_layout(
-        coloraxis_colorbar=dict(title=label, thickness=14),
-        margin=dict(l=10, r=10, t=88, b=10),
+        coloraxis_colorbar=dict(
+            title=dict(text=label, side="right"),
+            thickness=14,
+            len=0.75,
+        ),
+        margin=dict(l=10, r=30, t=88, b=10),
     )
 
     return fig
@@ -3652,6 +3658,8 @@ if page == "Dashboard":
                 texttemplate="%{text:,}",
                 textposition="outside",
                 cliponaxis=False,
+                constraintext="none",
+                textfont=dict(family=FONT_MONO, size=12, color=C["ink"]),
             )
 
             style_fig(
@@ -3666,7 +3674,11 @@ if page == "Dashboard":
             fig_volume.update_yaxes(title_text="Number of late orders")
 
             fig_volume.update_layout(
-                coloraxis_colorbar=dict(title="Late rate (%)", thickness=14),
+                coloraxis_colorbar=dict(
+                    title=dict(text="Late rate (%)", side="right"),
+                    thickness=14,
+                    len=0.75,
+                ),
             )
 
             show_chart(fig_volume)
