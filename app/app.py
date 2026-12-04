@@ -4157,13 +4157,19 @@ elif page == "Statistical Test":
             "How to read this test",
             "A plain-language summary",
             "<ul>"
-            "<li><b>Null hypothesis:</b> late and on-time orders have "
-            "the same average review.</li>"
+            "<li><b>Null hypothesis:</b> shipping late makes no difference "
+            "to the average review score.</li>"
+            "<li><b>Alternative:</b> late orders have a different (lower) "
+            "average review.</li>"
             "<li><b>Welch test:</b> compares two means without assuming "
-            "equal variances.</li>"
+            "equal variances, which suits groups of very different size.</li>"
+            f"<li><b>p-value:</b> the chance of a gap this big if the null "
+            f"were true. Here p {p_text}, so we reject the null.</li>"
             f"<li><b>Effect size:</b> d = {cohen_d:.2f} is a "
-            f"{size_label} difference.</li>"
-            "<li><b>Caution:</b> the test shows an association only.</li>"
+            f"{size_label} difference, so the gap matters in practice, not "
+            "just statistically.</li>"
+            "<li><b>Caution:</b> the test shows an association only; other "
+            "problems may travel with late delivery.</li>"
             "</ul>",
         )
 
