@@ -10,8 +10,11 @@
 
 import base64
 import html
+import json
 import random
 import time
+import unicodedata
+import urllib.request
 from pathlib import Path
 
 import pandas as pd
@@ -396,7 +399,7 @@ st.markdown(
         background-color: #FFFFFF !important;
         border: 1px solid rgba(200, 196, 213, 0.6) !important;
         border-radius: 16px !important;
-        padding: 8px !important;
+        padding: 14px 16px !important;
         box-shadow: 0 1px 3px rgba(25, 28, 31, 0.06);
     }
 
@@ -542,6 +545,64 @@ st.markdown(
     [data-testid="stChatInput"] { border-radius: 14px; }
 
     div[data-testid="stSlider"] [role="slider"] { background-color: #1F108E !important; }
+
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+st.markdown(
+    """
+    <style>
+
+    /* chart cards sit flush with their takeaway line */
+    [data-testid="stPlotlyChart"] { margin-bottom: 0 !important; }
+
+    .takeaway {
+        display: flex; gap: 10px; align-items: flex-start;
+        background: #F2EFFF;
+        border: 1px solid rgba(31, 16, 142, 0.15);
+        border-radius: 12px;
+        padding: 10px 14px;
+        margin: 0.35rem 0 1.1rem 0;
+        font-size: 13.5px; line-height: 1.5; color: #191C1F;
+    }
+    .takeaway .ms { color: #1F108E; font-size: 18px; margin-top: 1px; flex-shrink: 0; }
+    .takeaway b { color: #1F108E; }
+
+    button[data-baseweb="tab"] {
+        font-weight: 600 !important; font-size: 14px !important;
+        padding: 10px 16px !important;
+    }
+    button[data-baseweb="tab"][aria-selected="true"] { color: #1F108E !important; }
+    [data-baseweb="tab-highlight"] { background-color: #1F108E !important; height: 3px !important; }
+
+    .rec {
+        display: flex; gap: 16px; align-items: flex-start;
+        background: #FFFFFF;
+        border: 1px solid rgba(200, 196, 213, 0.6);
+        border-radius: 16px; padding: 22px 24px; margin-bottom: 14px;
+        box-shadow: 0 1px 3px rgba(25, 28, 31, 0.06);
+    }
+    .rec-n {
+        width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+        background: #1F108E; color: #FFFFFF;
+        display: flex; align-items: center; justify-content: center;
+        font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 18px;
+    }
+    .rec-title {
+        font-family: 'Space Grotesk', sans-serif;
+        font-size: 18px; font-weight: 600; color: #191C1F; margin-bottom: 6px;
+    }
+    .rec-body p { font-size: 14px; line-height: 1.6; color: #464553; margin: 0; }
+    .rec-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .rec-stat { background: #F2EFFF; border-radius: 12px; padding: 10px 14px; }
+    .rec-stat b {
+        display: block; font-family: 'Space Grotesk', sans-serif;
+        font-size: 19px; color: #1F108E;
+    }
+    .rec-stat span { font-size: 12px; color: #464553; }
 
     </style>
     """,
@@ -778,7 +839,7 @@ def style_fig(fig, title, sub=None, height=380, legend=False):
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
         font=dict(family=FONT_BODY, color=C["muted"], size=12),
-        margin=dict(l=24, r=28, t=88 if sub else 66, b=28),
+        margin=dict(l=36, r=36, t=88 if sub else 66, b=58),
         showlegend=legend,
         legend=dict(
             orientation="h",
@@ -793,6 +854,7 @@ def style_fig(fig, title, sub=None, height=380, legend=False):
 
     fig.update_xaxes(
         automargin=True,
+        title_standoff=12,
         showgrid=False,
         zeroline=False,
         linecolor=C["outline"],
@@ -843,7 +905,20 @@ def compact_number(value):
     return f"{value:,.0f}"
 
 
-def compare_bar(labels, values, colors, title, sub, fmt, y_range=None, height=360):
+def takeaway(text):
+    """One-sentence takeaway under a chart (skipped when there is no text)."""
+
+    if not text:
+        return
+
+    render(
+        '<div class="takeaway"><span class="ms fill">lightbulb</span>'
+        f"<div><b>Takeaway:</b> {html.escape(text)}</div></div>"
+    )
+
+
+def compare_bar(labels, values, colors, title, sub, fmt, y_range=None,
+                height=360, x_title=None, y_title=None):
     """Two-bar comparison (seller vs platform, on-time vs late)."""
 
     fig = go.Figure(
@@ -860,6 +935,12 @@ def compare_bar(labels, values, colors, title, sub, fmt, y_range=None, height=36
     )
 
     style_fig(fig, title, sub, height=height)
+
+    if x_title:
+        fig.update_xaxes(title_text=x_title)
+
+    if y_title:
+        fig.update_yaxes(title_text=y_title)
 
     if y_range:
         fig.update_yaxes(range=y_range)
@@ -1425,6 +1506,495 @@ def chat_page():
         st.rerun()
 
 
+# ============================================================
+# 8C. NOTEBOOK ANALYTICS (Q1-Q5) AND BRAZIL MAP HELPERS
+# ============================================================
+
+PEAK_MONTHS = ["2017-11", "2017-12", "2018-02", "2018-03"]
+
+
+def month_label(value):
+
+    return pd.Timestamp(value).strftime("%b %Y")
+
+
+def heatmap_tables(orders):
+    """Late rate and order count by state and month (10 biggest states)."""
+
+    hm = orders[
+        orders["order_purchase_timestamp"] >= pd.Timestamp("2017-01-01")
+    ].copy()
+
+    if hm.empty:
+        return None, None
+
+    hm["ym"] = (
+        hm["order_purchase_timestamp"]
+        .dt.to_period("M")
+        .dt.to_timestamp()
+    )
+
+    hm["late"] = hm["is_late"].astype(int)
+
+    biggest = hm["customer_state"].value_counts().head(10).index
+
+    subset = hm[hm["customer_state"].isin(biggest)]
+
+    rate = subset.pivot_table(
+        index="customer_state",
+        columns="ym",
+        values="late",
+        aggfunc="mean",
+    )
+
+    count = subset.pivot_table(
+        index="customer_state",
+        columns="ym",
+        values="late",
+        aggfunc="count",
+    )
+
+    return rate, count
+
+
+def worst_heat_cell(rate, count, min_orders=30):
+    """Highest late-rate cell that has at least min_orders orders."""
+
+    long_rate = rate.reset_index().melt(
+        id_vars="customer_state",
+        var_name="month",
+        value_name="rate",
+    )
+
+    long_count = count.reset_index().melt(
+        id_vars="customer_state",
+        var_name="month",
+        value_name="n",
+    )
+
+    cells = long_rate.merge(
+        long_count,
+        on=["customer_state", "month"],
+    ).dropna(subset=["rate"])
+
+    cells = cells[cells["n"] >= min_orders]
+
+    if cells.empty:
+        return None
+
+    return cells.sort_values("rate", ascending=False).iloc[0]
+
+
+def seller_table(seller_orders):
+    """One row per seller: orders, late orders, late rate."""
+
+    return (
+        seller_orders
+        .groupby("seller_id")
+        .agg(
+            orders=("order_id", "nunique"),
+            late_orders=("is_late", "sum"),
+            late_rate=("is_late", "mean"),
+        )
+    )
+
+
+def worst_seller_stats(sellers, min_orders=30):
+    """Q5: worst 10% of sellers and how much of the lateness they cause."""
+
+    active = (
+        sellers[sellers["orders"] >= min_orders]
+        .sort_values("late_rate", ascending=False)
+    )
+
+    if active.empty:
+        return None
+
+    n_worst = max(1, round(len(active) * 0.10))
+
+    worst = active.head(n_worst)
+
+    total_late = sellers["late_orders"].sum()
+
+    small = active[active["orders"] < 100]["late_rate"]
+    large = active[active["orders"] >= 100]["late_rate"]
+
+    return {
+        "active": active,
+        "active_n": len(active),
+        "n_worst": n_worst,
+        "worst_orders": worst["orders"].sum(),
+        "worst_late_orders": worst["late_orders"].sum(),
+        "worst_late_rate": worst["late_orders"].sum() / worst["orders"].sum(),
+        "total_late": total_late,
+        "share_of_late": worst["late_orders"].sum() / total_late,
+        "small_rate": small.mean() if len(small) else float("nan"),
+        "large_rate": large.mean() if len(large) else float("nan"),
+        "small_n": len(small),
+        "median_orders": active["orders"].median(),
+    }
+
+
+def recommendation_numbers(orders, seller_orders):
+    """Impact estimates for the three recommendations (notebook section 11)."""
+
+    avg_late = orders["is_late"].mean()
+
+    total_late = int(orders["is_late"].sum())
+
+    late = orders[orders["is_late"]]
+
+    avg_rev_late = late["revenue"].sum() / len(late)
+
+    reviewed = orders.dropna(subset=["review_score"])
+
+    star = (
+        (reviewed["review_score"] == 1)
+        .groupby(reviewed["is_late"])
+        .mean()
+    )
+
+    star_late = float(star.get(True, 0))
+    star_ontime = float(star.get(False, 0))
+    star_gap = star_late - star_ontime
+
+    # --- 1. states -------------------------------------------------
+    states = (
+        orders
+        .groupby("customer_state")
+        .agg(
+            orders=("order_id", "count"),
+            late_orders=("is_late", "sum"),
+        )
+    )
+
+    states["late_rate"] = states["late_orders"] / states["orders"]
+    states["excess_late"] = states["late_orders"] - states["orders"] * avg_late
+
+    top5 = states.sort_values("excess_late", ascending=False).head(5)
+
+    top_state = top5.index[0]
+
+    rec1 = {
+        "top_state": top_state,
+        "top5": list(top5.index),
+        "state_fewer": float(top5.iloc[0]["excess_late"]),
+        "state_rate": float(states.loc[top_state, "late_rate"]),
+        "top5_fewer": float(top5["excess_late"].sum()),
+    }
+
+    # --- 2. sellers ------------------------------------------------
+    sstats = worst_seller_stats(seller_table(seller_orders), 30)
+
+    sellers_fewer = (
+        sstats["worst_late_orders"] - sstats["worst_orders"] * avg_late
+    )
+
+    rec2 = {
+        "n_worst": sstats["n_worst"],
+        "worst_late_rate": sstats["worst_late_rate"],
+        "fewer": float(sellers_fewer),
+    }
+
+    # --- 3. peak months -------------------------------------------
+    hm = orders[
+        orders["order_purchase_timestamp"] >= pd.Timestamp("2017-01-01")
+    ].copy()
+
+    hm["ym"] = hm["order_purchase_timestamp"].dt.strftime("%Y-%m")
+    hm["late"] = hm["is_late"].astype(int)
+
+    peak = hm[hm["ym"].isin(PEAK_MONTHS)]
+    rest = hm[~hm["ym"].isin(PEAK_MONTHS)]
+
+    peak_fewer = peak["late"].sum() - len(peak) * rest["late"].mean()
+
+    rec3 = {
+        "peak_orders": len(peak),
+        "peak_share_orders": len(peak) / len(orders),
+        "peak_late_rate": float(peak["late"].mean()),
+        "rest_late_rate": float(rest["late"].mean()),
+        "peak_share_late": float(peak["late"].sum() / total_late),
+        "fewer": float(peak_fewer),
+    }
+
+    return {
+        "avg_late": avg_late,
+        "total_late": total_late,
+        "avg_rev_late": avg_rev_late,
+        "late_revenue": float(late["revenue"].sum()),
+        "late_revenue_share": float(late["revenue"].sum() / orders["revenue"].sum()),
+        "star_late": star_late,
+        "star_ontime": star_ontime,
+        "star_gap": star_gap,
+        "rec1": rec1,
+        "rec2": rec2,
+        "rec3": rec3,
+    }
+
+
+def star_share_fig(late_scores, ontime_scores, height=420):
+    """Share of each star rating for late vs on-time orders."""
+
+    stars = [1, 2, 3, 4, 5]
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Bar(
+            x=stars,
+            y=[(ontime_scores == s).mean() * 100 for s in stars],
+            name="On time",
+            marker_color=C["green"],
+            hovertemplate="%{x} stars: %{y:.1f}%<extra>On time</extra>",
+        )
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=stars,
+            y=[(late_scores == s).mean() * 100 for s in stars],
+            name="Late",
+            marker_color=C["red"],
+            hovertemplate="%{x} stars: %{y:.1f}%<extra>Late</extra>",
+        )
+    )
+
+    style_fig(
+        fig,
+        "Review scores: late vs on time",
+        "Q3 · Share of reviewed orders (%)",
+        height=height,
+        legend=True,
+    )
+
+    fig.update_layout(barmode="group")
+
+    fig.update_xaxes(
+        tickvals=stars,
+        ticktext=["1 ★", "2 ★", "3 ★", "4 ★", "5 ★"],
+        title_text="Review score (stars)",
+    )
+
+    fig.update_yaxes(ticksuffix="%", title_text="Share of orders (%)")
+
+    return fig
+
+
+# ---------- Brazil map ----------
+
+UF_NAMES = {
+    "acre": "AC", "alagoas": "AL", "amapa": "AP", "amazonas": "AM",
+    "bahia": "BA", "ceara": "CE", "distrito federal": "DF",
+    "espirito santo": "ES", "goias": "GO", "maranhao": "MA",
+    "mato grosso": "MT", "mato grosso do sul": "MS",
+    "minas gerais": "MG", "para": "PA", "paraiba": "PB", "parana": "PR",
+    "pernambuco": "PE", "piaui": "PI", "rio de janeiro": "RJ",
+    "rio grande do norte": "RN", "rio grande do sul": "RS",
+    "rondonia": "RO", "roraima": "RR", "santa catarina": "SC",
+    "sao paulo": "SP", "sergipe": "SE", "tocantins": "TO",
+}
+
+UF_SET = set(UF_NAMES.values())
+
+IBGE_CODES = {
+    11: "RO", 12: "AC", 13: "AM", 14: "RR", 15: "PA", 16: "AP", 17: "TO",
+    21: "MA", 22: "PI", 23: "CE", 24: "RN", 25: "PB", 26: "PE", 27: "AL",
+    28: "SE", 29: "BA", 31: "MG", 32: "ES", 33: "RJ", 35: "SP",
+    41: "PR", 42: "SC", 43: "RS", 50: "MS", 51: "MT", 52: "GO", 53: "DF",
+}
+
+STATE_CENTROIDS = {
+    "AC": (-9.0, -70.8), "AL": (-9.6, -36.8), "AP": (1.4, -51.8),
+    "AM": (-3.4, -65.0), "BA": (-12.5, -41.7), "CE": (-5.2, -39.3),
+    "DF": (-15.8, -47.8), "ES": (-19.6, -40.6), "GO": (-15.9, -49.8),
+    "MA": (-5.0, -45.3), "MT": (-12.9, -55.9), "MS": (-20.5, -54.6),
+    "MG": (-18.5, -44.5), "PA": (-3.9, -52.5), "PB": (-7.1, -36.7),
+    "PR": (-24.6, -51.5), "PE": (-8.4, -37.9), "PI": (-7.7, -42.7),
+    "RJ": (-22.2, -42.7), "RN": (-5.8, -36.5), "RS": (-29.7, -53.3),
+    "RO": (-10.9, -62.8), "RR": (2.1, -61.4), "SC": (-27.2, -50.5),
+    "SP": (-22.2, -48.8), "SE": (-10.6, -37.4), "TO": (-10.2, -48.3),
+}
+
+# Tried in order. Or put your own file at app/assets/brazil_states.geojson
+GEOJSON_URLS = [
+    "https://raw.githubusercontent.com/codeforamerica/click_that_hood/master/public/data/brazil-states.geojson",
+    "https://raw.githubusercontent.com/giuliano-macedo/geodata-br-states/main/geojson/br_states.json",
+    "https://raw.githubusercontent.com/luizpedone/municipal-brazilian-geodata/master/data/Brasil.json",
+]
+
+
+def _normalise(text):
+
+    return (
+        unicodedata.normalize("NFKD", str(text))
+        .encode("ascii", "ignore")
+        .decode()
+        .lower()
+        .strip()
+    )
+
+
+def _tag_states(geo):
+    """Find which property holds the state and copy it to properties._uf."""
+
+    features = geo.get("features") or []
+
+    if not features:
+        return None
+
+    keys = set()
+
+    for feature in features:
+        keys |= set((feature.get("properties") or {}).keys())
+
+    for key in sorted(keys):
+
+        found = []
+
+        for feature in features:
+
+            value = (feature.get("properties") or {}).get(key)
+
+            uf = None
+
+            if isinstance(value, str):
+
+                if len(value) == 2 and value.upper() in UF_SET:
+                    uf = value.upper()
+                else:
+                    uf = UF_NAMES.get(_normalise(value))
+
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                uf = IBGE_CODES.get(int(value))
+
+            found.append(uf)
+
+        if len({uf for uf in found if uf}) >= 20:
+
+            for feature, uf in zip(features, found):
+                feature.setdefault("properties", {})["_uf"] = uf
+
+            return geo
+
+    return None
+
+
+@st.cache_data(show_spinner=False, ttl=86400)
+def load_brazil_geo():
+    """Brazil state borders (local file first, then the web). None if unavailable."""
+
+    local_file = ASSETS_DIR / "brazil_states.geojson"
+
+    if local_file.exists():
+
+        try:
+            geo = _tag_states(json.loads(local_file.read_text(encoding="utf-8")))
+
+            if geo:
+                return geo
+
+        except Exception:
+            pass
+
+    for url in GEOJSON_URLS:
+
+        try:
+
+            with urllib.request.urlopen(url, timeout=8) as response:
+                geo = _tag_states(json.load(response))
+
+            if geo:
+                return geo
+
+        except Exception:
+            continue
+
+    return None
+
+
+def brazil_map(df, value_col, label, scale, title, sub, height=520):
+    """State map. Real borders if the GeoJSON loads, bubble map otherwise."""
+
+    geo = load_brazil_geo()
+
+    hover = {
+        "orders": ":,",
+        "late_orders": ":,",
+        "late_rate": ":.1f",
+        "avg_review": ":.2f",
+    }
+
+    hover = {key: fmt for key, fmt in hover.items() if key in df.columns}
+
+    if geo is not None:
+
+        fig = px.choropleth(
+            df,
+            geojson=geo,
+            locations="customer_state",
+            featureidkey="properties._uf",
+            color=value_col,
+            color_continuous_scale=scale,
+            hover_name="customer_state",
+            hover_data=hover,
+            labels={value_col: label},
+        )
+
+        fig.update_geos(
+            fitbounds="locations",
+            visible=False,
+            bgcolor="#FFFFFF",
+        )
+
+    else:
+
+        points = df.copy()
+
+        points["lat"] = points["customer_state"].map(
+            lambda s: STATE_CENTROIDS.get(s, (None, None))[0]
+        )
+
+        points["lon"] = points["customer_state"].map(
+            lambda s: STATE_CENTROIDS.get(s, (None, None))[1]
+        )
+
+        points = points.dropna(subset=["lat", "lon"])
+
+        fig = px.scatter_geo(
+            points,
+            lat="lat",
+            lon="lon",
+            size="orders",
+            size_max=36,
+            color=value_col,
+            color_continuous_scale=scale,
+            hover_name="customer_state",
+            hover_data=hover,
+            labels={value_col: label},
+        )
+
+        fig.update_geos(
+            scope="south america",
+            lonaxis_range=[-75, -32],
+            lataxis_range=[-35, 6],
+            showcountries=True,
+            countrycolor=C["outline"],
+            showland=True,
+            landcolor=C["surface_low"],
+            bgcolor="#FFFFFF",
+        )
+
+    style_fig(fig, title, sub, height=height)
+
+    fig.update_layout(
+        coloraxis_colorbar=dict(title=label, thickness=14),
+        margin=dict(l=10, r=10, t=88, b=10),
+    )
+
+    return fig
+
+
 @st.cache_data
 def get_seller_orders():
     """One row per seller / order (cached, the groupby is heavy)."""
@@ -1445,6 +2015,428 @@ def get_seller_orders():
     )
 
 
+def seller_lookup_tab(seller_orders, seller_counts, hero_slot):
+    """Single seller vs the platform average."""
+
+    control_left, control_right = st.columns([5, 7], gap="large")
+
+    with control_left:
+
+        min_orders = st.slider(
+            "Minimum seller orders",
+            min_value=1,
+            max_value=100,
+            value=30,
+            key="lookup_min_orders",
+        )
+
+    eligible_sellers = (
+        seller_counts[seller_counts >= min_orders]
+        .index
+        .tolist()
+    )
+
+    if not eligible_sellers:
+
+        st.warning("No seller meets this minimum order threshold.")
+        return
+
+    with control_right:
+
+        selected_seller = st.selectbox(
+            "Select seller",
+            eligible_sellers,
+            format_func=lambda seller_id: (
+                f"{seller_id[:10]}... "
+                f"({seller_counts[seller_id]:,} orders)"
+            ),
+        )
+
+    with hero_slot.container():
+
+        hero(
+            "Seller performance",
+            "Seller Lookup",
+            "Compare one seller's delivery and review performance "
+            "with the overall platform.",
+            badge=f"Seller ID: {selected_seller[:8]}",
+            badge_tone="neutral",
+            icon="storefront",
+            dot=False,
+        )
+
+    seller = seller_orders[seller_orders["seller_id"] == selected_seller]
+
+    seller_total = len(seller)
+
+    seller_revenue = seller["revenue"].sum()
+
+    seller_late_rate = seller["is_late"].mean() * 100
+
+    seller_review = seller["review_score"].mean()
+
+    platform_late_rate = ALL_ORDERS["is_late"].mean() * 100
+
+    platform_review = ALL_ORDERS["review_score"].mean()
+
+    late_delta = seller_late_rate - platform_late_rate
+
+    late_better = late_delta <= 0
+
+    if pd.notna(seller_review):
+
+        review_delta = seller_review - platform_review
+
+        review_chip = f"{review_delta:+.2f} vs platform"
+
+        review_tone = "good" if review_delta >= 0 else "bad"
+
+    else:
+
+        review_chip = None
+        review_tone = "neutral"
+
+    kpi_grid(
+        [
+            kpi_card(
+                "Orders",
+                f"{seller_total:,}",
+                "shopping_bag",
+                chip=f"{seller_total / len(ALL_ORDERS) * 100:.2f}% of platform orders",
+                chip_tone="primary",
+            ),
+            kpi_card(
+                "Revenue",
+                f"{seller_revenue:,.0f} BRL",
+                "payments",
+                chip=f"{seller_revenue / seller_total:,.1f} BRL / order",
+            ),
+            kpi_card(
+                "Late rate",
+                f"{seller_late_rate:.1f}%",
+                "local_shipping",
+                tone="good" if late_better else "bad",
+                chip=f"{late_delta:+.1f} pts vs platform",
+                chip_tone="good" if late_better else "bad",
+            ),
+            kpi_card(
+                "Avg review",
+                f"{seller_review:.2f}" if pd.notna(seller_review) else "N/A",
+                "star",
+                tone="warn",
+                chip=review_chip,
+                chip_tone=review_tone,
+            ),
+        ]
+    )
+
+    left, right = st.columns(2, gap="medium")
+
+    with left:
+
+        fig_late = compare_bar(
+            ["Seller", "Platform"],
+            [seller_late_rate, platform_late_rate],
+            [C["green"] if late_better else C["orange"], C["primary"]],
+            "Late rate comparison",
+            "Seller vs platform average (%)",
+            ".1f",
+            height=400,
+            x_title="Group",
+            y_title="Late rate (%)",
+        )
+
+        fig_late.update_traces(
+            texttemplate="%{y:.1f}%",
+            hovertemplate="%{x}: %{y:.1f}%<extra></extra>",
+        )
+
+        fig_late.update_yaxes(
+            rangemode="tozero",
+            range=[0, max(seller_late_rate, platform_late_rate) * 1.25 + 1],
+        )
+
+        show_chart(fig_late)
+
+        takeaway(
+            f"This seller is late on {seller_late_rate:.1f}% of orders, "
+            f"{abs(late_delta):.1f} points "
+            f"{'below' if late_better else 'above'} the platform "
+            f"average of {platform_late_rate:.1f}%."
+        )
+
+    with right:
+
+        seller_better_review = (
+            pd.notna(seller_review) and seller_review >= platform_review
+        )
+
+        fig_seller_review = compare_bar(
+            ["Seller", "Platform"],
+            [seller_review, platform_review],
+            [
+                C["green"] if seller_better_review else C["orange"],
+                C["primary"],
+            ],
+            "Review score comparison",
+            "Average customer rating (1-5 stars)",
+            ".2f",
+            y_range=[0, 5.4],
+            height=400,
+            x_title="Group",
+            y_title="Average review (1-5)",
+        )
+
+        show_chart(fig_seller_review)
+
+        if pd.notna(seller_review):
+
+            takeaway(
+                f"Customers rate this seller {seller_review:.2f} stars on "
+                f"average against {platform_review:.2f} for the platform."
+            )
+
+    late_seller_orders = (
+        seller[seller["is_late"]]
+        .sort_values("days_late", ascending=False)
+    )
+
+    section_head(
+        "schedule",
+        "Late orders for this seller",
+        "Sorted by longest delivery delay",
+    )
+
+    if late_seller_orders.empty:
+
+        callout(
+            "success",
+            "check_circle",
+            "This seller has no late orders.",
+        )
+
+    else:
+
+        show_table(
+            late_seller_orders[
+                [
+                    "order_id",
+                    "purchase_date",
+                    "days_late",
+                    "review_score",
+                    "revenue",
+                ]
+            ],
+            column_config={
+                "order_id": st.column_config.TextColumn("Order ID"),
+                "purchase_date": st.column_config.DatetimeColumn(
+                    "Purchase date",
+                    format="YYYY-MM-DD HH:mm",
+                ),
+                "days_late": st.column_config.NumberColumn(
+                    "Days late",
+                    format="%.1f",
+                ),
+                "review_score": st.column_config.NumberColumn(
+                    "Review",
+                    format="%.0f",
+                ),
+                "revenue": st.column_config.NumberColumn(
+                    "Revenue (BRL)",
+                    format="%.2f",
+                ),
+            },
+        )
+
+
+def worst_sellers_tab(seller_orders):
+    """Q5: which sellers are late most often?"""
+
+    sellers = seller_table(seller_orders)
+
+    platform_rate = ALL_ORDERS["is_late"].mean() * 100
+
+    min_orders = st.slider(
+        "Minimum orders per seller",
+        min_value=10,
+        max_value=200,
+        value=30,
+        key="rank_min_orders",
+    )
+
+    result = worst_seller_stats(sellers, min_orders)
+
+    if result is None:
+
+        st.warning("No seller meets this minimum order threshold.")
+        return
+
+    kpi_grid(
+        [
+            kpi_card(
+                "Sellers analysed",
+                f"{result['active_n']:,}",
+                "groups",
+                chip=f"median {result['median_orders']:.0f} orders each",
+                chip_tone="primary",
+            ),
+            kpi_card(
+                "Worst 10% late rate",
+                f"{result['worst_late_rate'] * 100:.1f}%",
+                "warning",
+                tone="bad",
+                chip=f"{result['n_worst']} sellers · platform {platform_rate:.1f}%",
+                chip_tone="bad",
+                value_tone="bad",
+            ),
+            kpi_card(
+                "Share of all late orders",
+                f"{result['share_of_late'] * 100:.1f}%",
+                "pie_chart",
+                tone="warn",
+                chip=(
+                    f"{int(result['worst_late_orders']):,} of "
+                    f"{int(result['total_late']):,}"
+                ),
+            ),
+            kpi_card(
+                "Small vs large sellers",
+                (
+                    f"{result['small_rate'] * 100:.1f}% / "
+                    f"{result['large_rate'] * 100:.1f}%"
+                    if pd.notna(result["large_rate"])
+                    and pd.notna(result["small_rate"])
+                    else "N/A"
+                ),
+                "balance",
+                chip="avg late rate: under 100 / 100+ orders",
+            ),
+        ]
+    )
+
+    active = result["active"]
+
+    top10 = active.head(10).reset_index()
+
+    top10["seller"] = top10["seller_id"].str[:6]
+
+    left, right = st.columns(2, gap="medium")
+
+    with left:
+
+        fig_top = go.Figure(
+            go.Bar(
+                x=top10["seller"],
+                y=top10["late_rate"] * 100,
+                marker_color=C["red"],
+                text=[f"{v * 100:.0f}%" for v in top10["late_rate"]],
+                textposition="outside",
+                textfont=dict(family=FONT_MONO, size=12, color=C["ink"]),
+                customdata=top10[["orders", "late_orders"]],
+                hovertemplate=(
+                    "Seller %{x}<br>%{y:.1f}% late"
+                    "<br>%{customdata[0]} orders, "
+                    "%{customdata[1]} late<extra></extra>"
+                ),
+            )
+        )
+
+        fig_top.add_hline(
+            y=platform_rate,
+            line_dash="dash",
+            line_color=C["muted"],
+            annotation_text=f"Platform average ({platform_rate:.1f}%)",
+            annotation_position="top right",
+            annotation_font=dict(size=11, family=FONT_MONO, color=C["muted"]),
+        )
+
+        style_fig(
+            fig_top,
+            "10 sellers with the highest late rate",
+            f"Q5 · Sellers with at least {min_orders} orders",
+            height=440,
+        )
+
+        fig_top.update_xaxes(title_text="Seller (first 6 characters of ID)")
+
+        fig_top.update_yaxes(
+            title_text="Late rate (%)",
+            ticksuffix="%",
+            range=[0, top10["late_rate"].max() * 100 * 1.2],
+        )
+
+        show_chart(fig_top)
+
+        takeaway(
+            f"The worst sellers are late in "
+            f"{top10['late_rate'].min() * 100:.0f}% to "
+            f"{top10['late_rate'].max() * 100:.0f}% of orders, about "
+            f"{top10['late_rate'].mean() * 100 / platform_rate:.1f} times "
+            f"the platform average of {platform_rate:.1f}%."
+        )
+
+    with right:
+
+        scatter_df = active.reset_index()
+
+        fig_scatter = go.Figure(
+            go.Scatter(
+                x=scatter_df["orders"],
+                y=scatter_df["late_rate"] * 100,
+                mode="markers",
+                marker=dict(color=C["primary"], size=7, opacity=0.65),
+                customdata=scatter_df[["seller_id", "late_orders"]],
+                hovertemplate=(
+                    "Seller %{customdata[0]}<br>%{x} orders<br>"
+                    "%{y:.1f}% late (%{customdata[1]} late)<extra></extra>"
+                ),
+            )
+        )
+
+        fig_scatter.add_hline(
+            y=platform_rate,
+            line_dash="dash",
+            line_color=C["muted"],
+            annotation_text=f"Platform average ({platform_rate:.1f}%)",
+            annotation_position="top right",
+            annotation_font=dict(size=11, family=FONT_MONO, color=C["muted"]),
+        )
+
+        style_fig(
+            fig_scatter,
+            "Seller size vs late rate",
+            f"Q5 · Each dot is a seller with {min_orders}+ orders",
+            height=440,
+        )
+
+        fig_scatter.update_xaxes(title_text="Number of orders")
+
+        fig_scatter.update_yaxes(
+            title_text="Late rate (%)",
+            ticksuffix="%",
+            rangemode="tozero",
+        )
+
+        show_chart(fig_scatter)
+
+        if pd.notna(result["small_rate"]) and pd.notna(result["large_rate"]):
+
+            takeaway(
+                f"{result['small_n']} of {result['active_n']} sellers have "
+                f"under 100 orders. Small and large sellers have almost the "
+                f"same average late rate ({result['small_rate'] * 100:.1f}% "
+                f"against {result['large_rate'] * 100:.1f}%), so size does "
+                f"not explain lateness."
+            )
+
+    takeaway(
+        f"Q5 answer: the worst 10% of sellers ({result['n_worst']} sellers) "
+        f"are late {result['worst_late_rate'] * 100:.1f}% of the time and "
+        f"cause {result['share_of_late'] * 100:.1f}% of all late orders. "
+        f"Lateness is spread widely across sellers."
+    )
+
+
 # ============================================================
 # 9. SIDEBAR NAVIGATION
 # ============================================================
@@ -1453,6 +2445,7 @@ PAGES = [
     "Dashboard",
     "Statistical Test",
     "Seller Lookup",
+    "Recommendations",
     "Data Cleaning",
     "Ask the data",
 ]
@@ -1461,6 +2454,7 @@ PAGE_ICONS = {
     "Dashboard": "📊",
     "Statistical Test": "🧪",
     "Seller Lookup": "🏪",
+    "Recommendations": "💡",
     "Data Cleaning": "🧹",
     "Ask the data": "🤖",
 }
@@ -1731,6 +2725,10 @@ if page == "Dashboard":
         monthly["orders"].rolling(3).mean()
     )
 
+    monthly["3-month avg revenue"] = (
+        monthly["revenue"].rolling(3).mean()
+    )
+
     monthly["late_rate"] = monthly["late_rate"] * 100
 
     # --------------------------------------------------------
@@ -1794,6 +2792,21 @@ if page == "Dashboard":
         .head(10)
     )
 
+    # average review of each category (one review per order and category)
+    category_reviews = (
+        filtered[["order_id", "category", "review_score"]]
+        .drop_duplicates(["order_id", "category"])
+        .dropna(subset=["review_score"])
+        .groupby("category", as_index=False)
+        .agg(avg_review=("review_score", "mean"))
+    )
+
+    category_summary = category_summary.merge(
+        category_reviews,
+        on="category",
+        how="left",
+    )
+
     # --------------------------------------------------------
     # INSIGHT STRIP (all numbers come from the filtered data)
     # --------------------------------------------------------
@@ -1848,10 +2861,218 @@ if page == "Dashboard":
         insight_grid(insights)
 
     # ========================================================
-    # CHART ROW 1  (7 / 5)
+    # TAKEAWAY SENTENCES (all numbers come from the filtered data)
     # ========================================================
 
-    left = right = st.container()
+    def trend_sentence(noun, col, col3, fmt):
+
+        if monthly.empty:
+            return None
+
+        first = monthly.iloc[0]
+        last = monthly.iloc[-1]
+        peak = monthly.loc[monthly[col].idxmax()]
+
+        text = (
+            f"{noun} went from {fmt(first[col])} in "
+            f"{month_label(first['month'])} to {fmt(last[col])} in "
+            f"{month_label(last['month'])}, peaking at {fmt(peak[col])} "
+            f"in {month_label(peak['month'])}"
+        )
+
+        if pd.notna(last[col3]):
+            text += f"; the latest 3-month average is {fmt(last[col3])}"
+
+        return text + "."
+
+    tk_orders = trend_sentence(
+        "Monthly orders", "orders", "3-month average",
+        lambda v: f"{v:,.0f}",
+    )
+
+    tk_revenue = trend_sentence(
+        "Monthly revenue", "revenue", "3-month avg revenue",
+        lambda v: f"{compact_number(v)} BRL",
+    )
+
+    category_plot = category_summary.sort_values(
+        "price",
+        ascending=False,
+    ).reset_index(drop=True)
+
+    tk_cat = None
+    tk_cat_review = None
+
+    if not category_plot.empty:
+
+        top_cat = category_plot.iloc[0]
+
+        top_share = category_plot["price"].sum() / filtered["price"].sum() * 100
+
+        tk_cat = (
+            f"{top_cat['category']} earns the most "
+            f"({compact_number(top_cat['price'])} BRL); the top 10 "
+            f"categories make up {top_share:.0f}% of revenue."
+        )
+
+        rated = category_plot.dropna(subset=["avg_review"])
+
+        if not rated.empty:
+
+            low_cat = rated.loc[rated["avg_review"].idxmin()]
+            high_cat = rated.loc[rated["avg_review"].idxmax()]
+
+            tk_cat_review = (
+                f"Among the top 10, {low_cat['category']} has the lowest "
+                f"review ({low_cat['avg_review']:.2f}) and "
+                f"{high_cat['category']} the highest "
+                f"({high_cat['avg_review']:.2f})."
+            )
+
+    tk_state = None
+
+    if not state_chart.empty and late_rate > 0:
+
+        worst_state = state_chart.iloc[0]
+
+        tk_state = (
+            f"{worst_state['customer_state']} has the highest late rate "
+            f"({worst_state['late_rate']:.1f}%), about "
+            f"{worst_state['late_rate'] / late_rate:.1f} times the "
+            f"{late_rate:.1f}% average for these orders."
+        )
+
+    over_week = (orders["days_late"] > 7).mean() * 100
+
+    tk_punct = (
+        f"{late_rate:.1f}% of orders arrive late, and {over_week:.1f}% "
+        f"are more than a week late."
+    )
+
+    tk_delay = None
+
+    band_avg = dict(
+        zip(
+            review_summary["delay_group"].astype(str),
+            review_summary["average_review"],
+        )
+    )
+
+    band_n = dict(
+        zip(
+            review_summary["delay_group"].astype(str),
+            review_summary["orders"],
+        )
+    )
+
+    if "On time" in band_avg:
+
+        parts = [f"Reviews fall from {band_avg['On time']:.2f} for on-time orders"]
+
+        if "1-7 days late" in band_avg:
+            parts.append(f"to {band_avg['1-7 days late']:.2f} for 1-7 days late")
+
+        if "8-30 days late" in band_avg:
+            parts.append(f"and {band_avg['8-30 days late']:.2f} for 8-30 days late")
+
+        tk_delay = " ".join(parts) + "."
+
+        if band_n.get("30+ days late", 10**9) < 500:
+
+            tk_delay += (
+                f" The 30+ group has only {int(band_n['30+ days late']):,} "
+                f"orders, so read it with care."
+            )
+
+    tk_late_trend = None
+
+    if not monthly.empty:
+
+        hi = monthly.loc[monthly["late_rate"].idxmax()]
+        lo = monthly.loc[monthly["late_rate"].idxmin()]
+
+        tk_late_trend = (
+            f"The late rate peaks at {hi['late_rate']:.1f}% in "
+            f"{month_label(hi['month'])} and is lowest at "
+            f"{lo['late_rate']:.1f}% in {month_label(lo['month'])}."
+        )
+
+    tk_gap = None
+
+    if pd.notna(ontime_review) and pd.notna(late_review):
+
+        tk_gap = (
+            f"Late orders score {late_review:.2f} stars against "
+            f"{ontime_review:.2f} for on-time orders, a gap of "
+            f"{ontime_review - late_review:.2f} stars."
+        )
+
+    late_scores_dash = reviewed[reviewed["is_late"]]["review_score"]
+    ontime_scores_dash = reviewed[~reviewed["is_late"]]["review_score"]
+
+    tk_star = None
+
+    if len(late_scores_dash) and len(ontime_scores_dash):
+
+        tk_star = (
+            f"{(late_scores_dash == 1).mean() * 100:.1f}% of late orders get "
+            f"1 star, against {(ontime_scores_dash == 1).mean() * 100:.1f}% "
+            f"of on-time orders."
+        )
+
+    late_days_only = orders.loc[
+        orders["is_late"] & (orders["days_late"] <= 30),
+        "days_late",
+    ]
+
+    tk_hist = None
+
+    if orders["is_late"].any():
+
+        very_late = int((orders["days_late"] > 30).sum())
+
+        tk_hist = (
+            f"Most late orders are late by only a few days (median "
+            f"{orders.loc[orders['is_late'], 'days_late'].median():.1f}); "
+            f"{very_late:,} orders ({very_late / len(orders) * 100:.2f}% of "
+            f"all) were more than 30 days late."
+        )
+
+    vol_table = state_summary.sort_values(
+        "late_orders",
+        ascending=False,
+    ).head(10)
+
+    tk_volume = None
+
+    if len(vol_table) >= 2 and state_summary["late_orders"].sum() > 0:
+
+        v1 = vol_table.iloc[0]
+
+        top2_share = (
+            vol_table["late_orders"].iloc[:2].sum()
+            / state_summary["late_orders"].sum()
+            * 100
+        )
+
+        tk_volume = (
+            f"{v1['customer_state']} has the most late orders "
+            f"({int(v1['late_orders']):,}) with a {v1['late_rate']:.1f}% late "
+            f"rate; the top two states cause {top2_share:.0f}% of all "
+            f"late orders."
+        )
+
+    # ========================================================
+    # CHART LAYOUT (follows the team mock-up)
+    #   row 1: Monthly trend | Monthly revenue
+    #   row 2: Review rating by top category | Top category
+    #   row 3: Late rate by state | Delivery punctuality mix
+    #   row 4: Review by delay | Late rate over time
+    # ========================================================
+
+    # ---------- ROW 1 : monthly trend + monthly revenue ----------
+
+    left, right = st.columns(2, gap="medium")
 
     with left:
 
@@ -1909,14 +3130,196 @@ if page == "Dashboard":
             style_fig(
                 fig_month,
                 "Monthly trend",
-                "Order volume vs 3-month rolling average",
-                height=400,
+                "Q1 · Orders vs 3-month average",
+                height=420,
                 legend=True,
             )
 
+            fig_month.update_xaxes(title_text="Month")
+            fig_month.update_yaxes(title_text="Orders")
+
             show_chart(fig_month)
 
+            takeaway(tk_orders)
+
     with right:
+
+        if monthly.empty:
+            empty_note()
+
+        else:
+
+            fig_revenue = go.Figure()
+
+            fig_revenue.add_trace(
+                go.Scatter(
+                    x=monthly["month"],
+                    y=monthly["revenue"],
+                    name="Revenue",
+                    mode="lines+markers",
+                    line=dict(color=C["green_dark"], width=3),
+                    marker=dict(size=6),
+                    fill="tozeroy",
+                    fillcolor="rgba(0,165,114,0.08)",
+                    hovertemplate="%{x|%b %Y}: %{y:,.0f} BRL<extra></extra>",
+                )
+            )
+
+            fig_revenue.add_trace(
+                go.Scatter(
+                    x=monthly["month"],
+                    y=monthly["3-month avg revenue"],
+                    name="3-month avg",
+                    mode="lines",
+                    line=dict(color=C["orange"], width=3),
+                    hovertemplate="%{x|%b %Y}: %{y:,.0f} BRL avg<extra></extra>",
+                )
+            )
+
+            peak_rev = monthly.loc[monthly["revenue"].idxmax()]
+
+            fig_revenue.add_annotation(
+                x=peak_rev["month"],
+                y=peak_rev["revenue"],
+                text=(
+                    f"{peak_rev['month'].strftime('%b %y')}: "
+                    f"{compact_number(peak_rev['revenue'])}"
+                ),
+                showarrow=True,
+                arrowhead=0,
+                arrowcolor=C["ink"],
+                ax=0,
+                ay=-34,
+                bgcolor=C["ink"],
+                font=dict(color="#FFFFFF", size=11, family=FONT_MONO),
+                borderpad=5,
+            )
+
+            style_fig(
+                fig_revenue,
+                "Monthly revenue",
+                "Q1 · Revenue vs 3-month average (BRL)",
+                height=420,
+                legend=True,
+            )
+
+            fig_revenue.update_xaxes(title_text="Month")
+            fig_revenue.update_yaxes(title_text="Revenue (BRL)")
+
+            show_chart(fig_revenue)
+
+            takeaway(tk_revenue)
+
+    # ---------- ROW 2 : review rating by top category + top category ----------
+
+    left, right = st.columns([1, 2], gap="medium")
+
+    with left:
+
+        if category_plot.empty:
+            empty_note()
+
+        else:
+
+            # green = at or above the average review of the selected orders
+            review_colors = [
+                C["outline"]
+                if pd.isna(value)
+                else (
+                    C["green"]
+                    if pd.isna(avg_review) or value >= avg_review
+                    else C["orange"]
+                )
+                for value in category_plot["avg_review"]
+            ]
+
+            fig_cat_review = go.Figure(
+                go.Bar(
+                    x=category_plot["avg_review"],
+                    y=category_plot["category"],
+                    orientation="h",
+                    marker_color=review_colors,
+                    text=[
+                        f"{v:.2f}" if pd.notna(v) else "N/A"
+                        for v in category_plot["avg_review"]
+                    ],
+                    textposition="outside",
+                    textfont=dict(family=FONT_MONO, size=12, color=C["ink"]),
+                    cliponaxis=False,
+                    hovertemplate=(
+                        "%{y}: %{x:.2f} stars<extra></extra>"
+                    ),
+                )
+            )
+
+            style_fig(
+                fig_cat_review,
+                "Review rating by top category",
+                "Q4 · Average review, top 10 categories",
+                height=460,
+            )
+
+            fig_cat_review.update_yaxes(
+                autorange="reversed",
+                title_text="Category",
+            )
+
+            fig_cat_review.update_xaxes(
+                range=[0, 5.6],
+                title_text="Average review (1-5)",
+            )
+
+            show_chart(fig_cat_review)
+
+            takeaway(tk_cat_review)
+
+    with right:
+
+        if category_plot.empty:
+            empty_note()
+
+        else:
+
+            fig_category = go.Figure(
+                go.Bar(
+                    x=category_plot["price"],
+                    y=category_plot["category"],
+                    orientation="h",
+                    marker_color=C["primary"],
+                    text=[compact_number(v) for v in category_plot["price"]],
+                    textposition="outside",
+                    textfont=dict(family=FONT_MONO, size=12, color=C["ink"]),
+                    cliponaxis=False,
+                    hovertemplate="%{y}: %{x:,.0f} BRL<extra></extra>",
+                )
+            )
+
+            style_fig(
+                fig_category,
+                "Top category",
+                "Q4 · Highest revenue categories (BRL)",
+                height=460,
+            )
+
+            fig_category.update_yaxes(
+                autorange="reversed",
+                title_text="Category",
+            )
+
+            fig_category.update_xaxes(
+                range=[0, category_plot["price"].max() * 1.18],
+                title_text="Revenue (BRL)",
+            )
+
+            show_chart(fig_category)
+
+            takeaway(tk_cat)
+
+    # ---------- ROW 3 : late rate by state + delivery punctuality mix ----------
+
+    left, right = st.columns([2, 1], gap="medium")
+
+    with left:
 
         if state_chart.empty:
             empty_note("No state has 100+ orders under the current filters.")
@@ -1945,10 +3348,6 @@ if page == "Dashboard":
                     "Elevated": C["orange"],
                     "Other": C["primary"],
                 },
-                labels={
-                    "late_rate": "Late delivery rate (%)",
-                    "customer_state": "",
-                },
             )
 
             fig_state.update_yaxes(
@@ -1965,140 +3364,24 @@ if page == "Dashboard":
             style_fig(
                 fig_state,
                 "Late rate by state",
-                "Top 10 states by late delivery (%)",
-                height=400,
+                "Q2 · Top 10 states by late rate (min 100 orders)",
+                height=440,
             )
 
-            fig_state.update_xaxes(range=[0, state_plot["late_rate"].max() * 1.18])
+            # explicit axis titles with room below the tick labels,
+            # so the x-axis label is always visible
+            fig_state.update_xaxes(
+                range=[0, state_plot["late_rate"].max() * 1.18],
+                title_text="Late delivery rate (%)",
+                title_standoff=14,
+                ticksuffix="%",
+            )
+
+            fig_state.update_yaxes(title_text="State")
 
             show_chart(fig_state)
 
-    # ========================================================
-    # CHART ROW 2  (5 / 7)
-    # ========================================================
-
-    left = right = st.container()
-
-    with left:
-
-        if review_summary.empty:
-            empty_note("No reviews under the current filters.")
-
-        else:
-
-            fig_review = px.bar(
-                review_summary,
-                x="delay_group",
-                y="average_review",
-                text="average_review",
-                color="delay_group",
-                category_orders={"delay_group": DELAY_ORDER},
-                color_discrete_map=DELAY_COLORS,
-                labels={
-                    "delay_group": "",
-                    "average_review": "Average review",
-                },
-                hover_data={"orders": ":,"},
-            )
-
-            fig_review.update_traces(
-                texttemplate="%{text:.2f}",
-                textposition="outside",
-                width=0.5,
-                textfont=dict(family=FONT_MONO, size=13, color=C["ink"]),
-            )
-
-            style_fig(
-                fig_review,
-                "Review by delay",
-                "Average customer rating (1-5 stars) by delivery timeliness",
-                height=400,
-            )
-
-            fig_review.update_yaxes(range=[0, 5.4])
-
-            show_chart(fig_review)
-
-    with right:
-
-        category_plot = category_summary.sort_values("price")
-
-        fig_category = go.Figure(
-            go.Bar(
-                x=category_plot["price"],
-                y=category_plot["category"],
-                orientation="h",
-                marker_color=C["primary"],
-                text=[compact_number(v) for v in category_plot["price"]],
-                textposition="outside",
-                textfont=dict(family=FONT_MONO, size=12, color=C["ink"]),
-                cliponaxis=False,
-                hovertemplate="%{y}: %{x:,.0f} BRL<extra></extra>",
-            )
-        )
-
-        style_fig(
-            fig_category,
-            "Top categories",
-            "Highest revenue product categories (BRL)",
-            height=400,
-        )
-
-        fig_category.update_xaxes(range=[0, category_plot["price"].max() * 1.18])
-
-        show_chart(fig_category)
-
-    # ========================================================
-    # CHART ROW 3  (7 / 5)  - late-rate trend + delay severity
-    # ========================================================
-
-    left = right = st.container()
-
-    with left:
-
-        if monthly.empty:
-            empty_note()
-
-        else:
-
-            fig_late_trend = go.Figure()
-
-            fig_late_trend.add_trace(
-                go.Scatter(
-                    x=monthly["month"],
-                    y=monthly["late_rate"],
-                    name="Late rate",
-                    mode="lines+markers",
-                    line=dict(color=C["red"], width=3),
-                    marker=dict(size=6),
-                    fill="tozeroy",
-                    fillcolor="rgba(186,26,26,0.07)",
-                    hovertemplate="%{x|%b %Y}: %{y:.1f}% late<extra></extra>",
-                )
-            )
-
-            fig_late_trend.add_hline(
-                y=late_rate,
-                line_dash="dash",
-                line_color=C["muted"],
-                annotation_text=f"Period average {late_rate:.1f}%",
-                annotation_position="top left",
-                annotation_font=dict(size=11, family=FONT_MONO, color=C["muted"]),
-            )
-
-            style_fig(
-                fig_late_trend,
-                "Late rate over time",
-                "Share of orders delivered after the estimated date (%)",
-                height=380,
-            )
-
-            fig_late_trend.update_yaxes(
-                ticksuffix="%",
-                rangemode="tozero",
-            )
-
-            show_chart(fig_late_trend)
+            takeaway(tk_state)
 
     with right:
 
@@ -2135,8 +3418,8 @@ if page == "Dashboard":
         style_fig(
             fig_severity,
             "Delivery punctuality mix",
-            "Share of orders by how late they arrived",
-            height=380,
+            "Q2 · Share of orders by delay",
+            height=440,
             legend=True,
         )
 
@@ -2160,6 +3443,383 @@ if page == "Dashboard":
         )
 
         show_chart(fig_severity)
+
+        takeaway(tk_punct)
+
+    # ---------- ROW 4 : review by delay + late rate over time ----------
+
+    left, right = st.columns([1, 2], gap="medium")
+
+    with left:
+
+        if review_summary.empty:
+            empty_note("No reviews under the current filters.")
+
+        else:
+
+            fig_review = px.bar(
+                review_summary,
+                x="delay_group",
+                y="average_review",
+                text="average_review",
+                color="delay_group",
+                category_orders={"delay_group": DELAY_ORDER},
+                color_discrete_map=DELAY_COLORS,
+                hover_data={"orders": ":,"},
+            )
+
+            fig_review.update_traces(
+                texttemplate="%{text:.2f}",
+                textposition="outside",
+                width=0.55,
+                textfont=dict(family=FONT_MONO, size=13, color=C["ink"]),
+            )
+
+            style_fig(
+                fig_review,
+                "Review by delay",
+                "Q3 · Average rating by timeliness",
+                height=420,
+            )
+
+            fig_review.update_xaxes(title_text="Delivery")
+
+            fig_review.update_yaxes(
+                range=[0, 5.4],
+                title_text="Average review (1-5)",
+            )
+
+            show_chart(fig_review)
+
+            takeaway(tk_delay)
+
+    with right:
+
+        if monthly.empty:
+            empty_note()
+
+        else:
+
+            fig_late_trend = go.Figure()
+
+            # no horizontal reference line (team feedback: cleaner chart)
+            fig_late_trend.add_trace(
+                go.Scatter(
+                    x=monthly["month"],
+                    y=monthly["late_rate"],
+                    name="Late rate",
+                    mode="lines+markers",
+                    line=dict(color=C["red"], width=3),
+                    marker=dict(size=6),
+                    fill="tozeroy",
+                    fillcolor="rgba(186,26,26,0.07)",
+                    hovertemplate="%{x|%b %Y}: %{y:.1f}% late<extra></extra>",
+                )
+            )
+
+            style_fig(
+                fig_late_trend,
+                "Late rate over time",
+                "Q2 · Share of orders delivered late (%)",
+                height=420,
+            )
+
+            fig_late_trend.update_xaxes(title_text="Month")
+
+            fig_late_trend.update_yaxes(
+                title_text="Late rate (%)",
+                ticksuffix="%",
+                rangemode="tozero",
+            )
+
+            show_chart(fig_late_trend)
+
+            takeaway(tk_late_trend)
+
+    # ---------- ROW 5 : Brazil map + late orders by state ----------
+
+    state_map = state_summary.copy()
+
+    state_map["avg_review"] = state_map["customer_state"].map(
+        reviewed.groupby("customer_state")["review_score"].mean()
+    )
+
+    metric = st.radio(
+        "Map metric",
+        ["Late rate (%)", "Late orders", "Average review"],
+        horizontal=True,
+        key="map_metric",
+    )
+
+    left, right = st.columns([3, 2], gap="medium")
+
+    with left:
+
+        if metric == "Late rate (%)":
+
+            map_fig = brazil_map(
+                state_map, "late_rate", "Late rate (%)", "Reds",
+                "Late rate by state",
+                "Q2 · Share of delivered orders that arrived late",
+            )
+
+            pool = state_map[state_map["orders"] >= 100].nlargest(3, "late_rate")
+
+            tk_map = (
+                "Darkest states (100+ orders): "
+                + ", ".join(
+                    f"{r.customer_state} {r.late_rate:.1f}%"
+                    for r in pool.itertuples()
+                )
+                + "."
+                if not pool.empty
+                else None
+            )
+
+        elif metric == "Late orders":
+
+            map_fig = brazil_map(
+                state_map, "late_orders", "Late orders", "Reds",
+                "Late orders by state",
+                "Q2 · Number of late orders",
+            )
+
+            pool = state_map.nlargest(3, "late_orders")
+
+            tk_map = (
+                "Most late orders: "
+                + ", ".join(
+                    f"{r.customer_state} {int(r.late_orders):,}"
+                    for r in pool.itertuples()
+                )
+                + "."
+                if not pool.empty
+                else None
+            )
+
+        else:
+
+            map_fig = brazil_map(
+                state_map.dropna(subset=["avg_review"]),
+                "avg_review", "Average review", "RdYlGn",
+                "Average review by state",
+                "Q3 · Average rating (1-5), red = lower",
+            )
+
+            pool = state_map[
+                (state_map["orders"] >= 100) & state_map["avg_review"].notna()
+            ].nsmallest(3, "avg_review")
+
+            tk_map = (
+                "Lowest average review (100+ orders): "
+                + ", ".join(
+                    f"{r.customer_state} {r.avg_review:.2f}"
+                    for r in pool.itertuples()
+                )
+                + "."
+                if not pool.empty
+                else None
+            )
+
+        show_chart(map_fig)
+
+        takeaway(tk_map)
+
+        if load_brazil_geo() is None:
+
+            st.caption(
+                "State borders could not be downloaded, so the map shows "
+                "one bubble per state. Put a brazil_states.geojson file in "
+                "app/assets/ to get the full map."
+            )
+
+    with right:
+
+        if vol_table.empty:
+            empty_note()
+
+        else:
+
+            fig_volume = px.bar(
+                vol_table,
+                x="customer_state",
+                y="late_orders",
+                color="late_rate",
+                color_continuous_scale="Reds",
+                text="late_orders",
+            )
+
+            fig_volume.update_traces(
+                texttemplate="%{text:,}",
+                textposition="outside",
+                cliponaxis=False,
+            )
+
+            style_fig(
+                fig_volume,
+                "Late orders by state",
+                "Q2 · Top 10 by number of late orders",
+                height=520,
+            )
+
+            fig_volume.update_xaxes(title_text="State")
+
+            fig_volume.update_yaxes(title_text="Number of late orders")
+
+            fig_volume.update_layout(
+                coloraxis_colorbar=dict(title="Late rate (%)", thickness=14),
+            )
+
+            show_chart(fig_volume)
+
+            takeaway(tk_volume)
+
+    # ---------- ROW 6 : heat map (state x month) ----------
+
+    heat_rate, heat_count = heatmap_tables(orders)
+
+    if heat_rate is None or heat_rate.empty:
+
+        empty_note("No orders from 2017 onwards under the current filters.")
+
+    else:
+
+        heat_view = heat_rate.copy()
+
+        heat_view.columns = [c.strftime("%b %Y") for c in heat_rate.columns]
+
+        fig_heat = px.imshow(
+            heat_view,
+            aspect="auto",
+            color_continuous_scale="Reds",
+            zmin=0,
+            zmax=0.4,
+            text_auto=".0%",
+            labels={"x": "Month", "y": "State", "color": "Late rate"},
+        )
+
+        style_fig(
+            fig_heat,
+            "Late rate by state and month",
+            "When and where is lateness worst? (10 biggest states)",
+            height=520,
+        )
+
+        fig_heat.update_yaxes(type="category", dtick=1, tickfont=dict(size=13))
+
+        fig_heat.update_xaxes(
+            type="category",
+            tickangle=-45,
+            tickfont=dict(size=11),
+            title_text="Month",
+        )
+
+        fig_heat.update_yaxes(title_text="State")
+
+        fig_heat.update_traces(textfont_size=9)
+
+        fig_heat.update_layout(
+            coloraxis_colorbar=dict(tickformat=".0%", thickness=14),
+        )
+
+        show_chart(fig_heat)
+
+        cell = worst_heat_cell(heat_rate, heat_count)
+
+        heat_text = None
+
+        if cell is not None:
+
+            heat_text = (
+                f"The worst cell is {cell['customer_state']} in "
+                f"{cell['month'].strftime('%b %Y')} ({cell['rate'] * 100:.0f}% "
+                f"late, {int(cell['n'])} orders)."
+            )
+
+            if len(monthly) >= 2:
+
+                top_months = monthly.nlargest(2, "late_rate")["month"]
+
+                heat_text += (
+                    " Overall, late rates are highest in "
+                    + " and ".join(month_label(m) for m in top_months)
+                    + "."
+                )
+
+        takeaway(heat_text)
+
+    # ---------- ROW 7 : three charts in one row ----------
+
+    col_a, col_b, col_c = st.columns(3, gap="medium")
+
+    with col_a:
+
+        if pd.isna(ontime_review) or pd.isna(late_review):
+            empty_note("No reviews under the current filters.")
+
+        else:
+
+            fig_gap = compare_bar(
+                ["On time", "Late"],
+                [ontime_review, late_review],
+                [C["green"], C["red"]],
+                "Average review score",
+                "Q3 · On-time vs late orders",
+                ".2f",
+                y_range=[0, 5.4],
+                height=420,
+                x_title="Delivery",
+                y_title="Average review (1-5)",
+            )
+
+            show_chart(fig_gap)
+
+            takeaway(tk_gap)
+
+    with col_b:
+
+        if len(late_scores_dash) and len(ontime_scores_dash):
+
+            show_chart(
+                star_share_fig(late_scores_dash, ontime_scores_dash)
+            )
+
+            takeaway(tk_star)
+
+        else:
+            empty_note("No reviews under the current filters.")
+
+    with col_c:
+
+        if late_days_only.empty:
+            empty_note("No late orders under the current filters.")
+
+        else:
+
+            fig_hist = go.Figure(
+                go.Histogram(
+                    x=late_days_only,
+                    xbins=dict(start=0, end=30, size=1),
+                    marker_color=C["red"],
+                    hovertemplate="%{x} days late: %{y} orders<extra></extra>",
+                )
+            )
+
+            style_fig(
+                fig_hist,
+                "How late are late orders?",
+                "Q2 · Late orders, up to 30 days",
+                height=420,
+            )
+
+            fig_hist.update_xaxes(title_text="Days late")
+
+            fig_hist.update_yaxes(title_text="Number of late orders")
+
+            show_chart(fig_hist)
+
+            takeaway(tk_hist)
+
 
     # ========================================================
     # AI ANALYSIS
@@ -2337,6 +3997,18 @@ elif page == "Statistical Test":
         cols=3,
     )
 
+    callout(
+        "info",
+        "forum",
+        f"<b>Q3 answer:</b> late orders score {late_mean:.2f} stars on "
+        f"average against {ontime_mean:.2f} for on-time orders, a gap of "
+        f"{gap:.2f} stars. In plain words: customers whose orders arrive "
+        f"late rate Olist about {gap:.1f} stars lower, and this is not a "
+        f"coincidence (Welch t-test, p {p_text}). "
+        f"{len(ALL_ORDERS) - len(review_data):,} delivered orders without a "
+        f"review are excluded.",
+    )
+
     left, right = st.columns(2, gap="medium")
 
     with left:
@@ -2408,6 +4080,11 @@ elif page == "Statistical Test":
 
         show_chart(fig_test)
 
+        takeaway(
+            f"Late orders score {gap:.2f} stars lower than on-time orders "
+            f"({late_mean:.2f} against {ontime_mean:.2f})."
+        )
+
     # ---------- star distribution ----------
 
     left, right = st.columns([7, 5], gap="medium")
@@ -2469,6 +4146,12 @@ elif page == "Statistical Test":
 
         show_chart(fig_stars)
 
+        takeaway(
+            f"{(late_scores == 1).mean() * 100:.1f}% of late orders get 1 "
+            f"star, against {(ontime_scores == 1).mean() * 100:.1f}% of "
+            f"on-time orders; on-time orders are mostly 5 stars."
+        )
+
     with right:
 
         card_html(
@@ -2494,6 +4177,17 @@ elif page == "Seller Lookup":
 
     hero_slot = st.empty()
 
+    with hero_slot.container():
+
+        hero(
+            "Seller performance",
+            "Seller Lookup",
+            "Compare one seller's delivery and review performance "
+            "with the overall platform, and see which sellers are late most often.",
+            icon="storefront",
+            dot=False,
+        )
+
     seller_orders = get_seller_orders()
 
     seller_counts = (
@@ -2503,229 +4197,231 @@ elif page == "Seller Lookup":
         .sort_values(ascending=False)
     )
 
-    with st.container():
+    tab_lookup, tab_rank = st.tabs(
+        ["Seller look-up", "Worst sellers (Q5)"]
+    )
 
-        control_left, control_right = st.columns([5, 7], gap="large")
+    with tab_lookup:
+        seller_lookup_tab(seller_orders, seller_counts, hero_slot)
 
-        with control_left:
+    with tab_rank:
+        worst_sellers_tab(seller_orders)
 
-            min_orders = st.slider(
-                "Minimum seller orders",
-                min_value=1,
-                max_value=100,
-                value=30,
-            )
 
-        eligible_sellers = (
-            seller_counts[seller_counts >= min_orders]
-            .index
-            .tolist()
-        )
+# ============================================================
+# 12B. RECOMMENDATIONS
+# ============================================================
 
-        if not eligible_sellers:
+elif page == "Recommendations":
 
-            with hero_slot.container():
+    numbers = recommendation_numbers(ALL_ORDERS, get_seller_orders())
 
-                hero(
-                    "Seller performance",
-                    "Seller Lookup",
-                    "Compare one seller's delivery and review performance "
-                    "with the overall platform.",
-                    icon="storefront",
-                    dot=False,
-                )
+    r1 = numbers["rec1"]
+    r2 = numbers["rec2"]
+    r3 = numbers["rec3"]
 
-            st.warning("No seller meets this minimum order threshold.")
-            st.stop()
+    gap_1star = numbers["star_gap"]
+    rev_per_late = numbers["avg_rev_late"]
 
-        with control_right:
-
-            selected_seller = st.selectbox(
-                "Select seller",
-                eligible_sellers,
-                format_func=lambda seller_id: (
-                    f"{seller_id[:10]}... "
-                    f"({seller_counts[seller_id]:,} orders)"
-                ),
-            )
-
-    with hero_slot.container():
-
-        hero(
-            "Seller performance",
-            "Seller Lookup",
-            "Compare one seller's delivery and review performance "
-            "with the overall platform.",
-            badge=f"Seller ID: {selected_seller[:8]}",
-            badge_tone="neutral",
-            icon="storefront",
-            dot=False,
-        )
-
-    seller = seller_orders[seller_orders["seller_id"] == selected_seller]
-
-    seller_total = len(seller)
-
-    seller_revenue = seller["revenue"].sum()
-
-    seller_late_rate = seller["is_late"].mean() * 100
-
-    seller_review = seller["review_score"].mean()
-
-    platform_late_rate = ALL_ORDERS["is_late"].mean() * 100
-
-    platform_review = ALL_ORDERS["review_score"].mean()
-
-    late_delta = seller_late_rate - platform_late_rate
-
-    late_better = late_delta <= 0
-
-    if pd.notna(seller_review):
-
-        review_delta = seller_review - platform_review
-
-        review_chip = f"{review_delta:+.2f} vs platform"
-
-        review_tone = "good" if review_delta >= 0 else "bad"
-
-    else:
-
-        review_chip = None
-        review_tone = "neutral"
+    hero(
+        "From evidence to action",
+        "Recommendations",
+        "Three actions to cut late deliveries, each tied to a number "
+        "from the analysis and an estimated business impact.",
+        badge=f"{numbers['total_late']:,} late orders",
+        badge_tone="neutral",
+        icon="lightbulb",
+        dot=False,
+    )
 
     kpi_grid(
         [
             kpi_card(
-                "Orders",
-                f"{seller_total:,}",
-                "shopping_bag",
-                chip=f"{seller_total / len(ALL_ORDERS) * 100:.2f}% of platform orders",
-                chip_tone="primary",
-            ),
-            kpi_card(
-                "Revenue",
-                f"{seller_revenue:,.0f} BRL",
+                "Revenue on late orders",
+                f"{numbers['late_revenue'] / 1_000_000:.2f}M BRL",
                 "payments",
-                chip=f"{seller_revenue / seller_total:,.1f} BRL / order",
-            ),
-            kpi_card(
-                "Late rate",
-                f"{seller_late_rate:.1f}%",
-                "local_shipping",
-                tone="good" if late_better else "bad",
-                chip=f"{late_delta:+.1f} pts vs platform",
-                chip_tone="good" if late_better else "bad",
-            ),
-            kpi_card(
-                "Avg review",
-                f"{seller_review:.2f}" if pd.notna(seller_review) else "N/A",
-                "star",
                 tone="warn",
-                chip=review_chip,
-                chip_tone=review_tone,
+                chip=f"{numbers['late_revenue_share'] * 100:.1f}% of revenue",
             ),
-        ]
+            kpi_card(
+                "1-star reviews: late orders",
+                f"{numbers['star_late'] * 100:.1f}%",
+                "sentiment_dissatisfied",
+                tone="bad",
+                chip="share of late orders",
+                value_tone="bad",
+            ),
+            kpi_card(
+                "1-star reviews: on-time orders",
+                f"{numbers['star_ontime'] * 100:.1f}%",
+                "sentiment_satisfied",
+                tone="good",
+                chip="share of on-time orders",
+                value_tone="good",
+            ),
+        ],
+        cols=3,
     )
 
-    left, right = st.columns(2, gap="medium")
+    def rec_card(number, title, text, stats):
 
-    with left:
-
-        fig_late = compare_bar(
-            ["Seller", "Platform"],
-            [seller_late_rate, platform_late_rate],
-            [C["green"] if late_better else C["orange"], C["primary"]],
-            "Late rate comparison",
-            "Seller vs platform average (%)",
-            ".1f",
-            height=360,
+        stat_html = "".join(
+            f'<div class="rec-stat"><b>{html.escape(value)}</b>'
+            f"<span>{html.escape(label)}</span></div>"
+            for value, label in stats
         )
 
-        fig_late.update_traces(
-            texttemplate="%{y:.1f}%",
-            hovertemplate="%{x}: %{y:.1f}%<extra></extra>",
+        render(
+            f"""
+            <div class="rec">
+                <div class="rec-n">{number}</div>
+                <div class="rec-body">
+                    <div class="rec-title">{html.escape(title)}</div>
+                    <p>{text}</p>
+                    <div class="rec-stats">{stat_html}</div>
+                </div>
+            </div>
+            """
         )
 
-        fig_late.update_yaxes(
-            rangemode="tozero",
-            range=[0, max(seller_late_rate, platform_late_rate) * 1.25 + 1],
-        )
+    others = ", ".join(r1["top5"][1:])
 
-        show_chart(fig_late)
+    rec_card(
+        1,
+        f"Fix delivery routes into {r1['top_state']} first (then {others})",
+        f"{r1['top_state']} has about {r1['state_fewer']:,.0f} more late "
+        f"orders than the national rate would give; the top 5 states have "
+        f"about {r1['top5_fewer']:,.0f} "
+        f"({r1['top5_fewer'] / numbers['total_late'] * 100:.0f}% of all late "
+        f"orders). Late orders get 1-star reviews "
+        f"{numbers['star_late'] * 100:.1f}% of the time against "
+        f"{numbers['star_ontime'] * 100:.1f}% for on-time orders.",
+        [
+            (f"{r1['state_fewer']:,.0f}", f"fewer late orders ({r1['top_state']})"),
+            (f"{r1['state_fewer'] * gap_1star:,.0f}", "fewer 1-star reviews"),
+            (f"{r1['state_fewer'] * rev_per_late:,.0f} BRL", "revenue on those orders"),
+            (f"{r1['top5_fewer']:,.0f}", "fewer late orders (top 5 states)"),
+            (f"{r1['top5_fewer'] * rev_per_late:,.0f} BRL", "revenue (top 5 states)"),
+        ],
+    )
 
-    with right:
+    rec_card(
+        2,
+        "Put the worst sellers on an improvement plan",
+        f"The worst 10% of sellers with at least 30 orders "
+        f"({r2['n_worst']} sellers) are late "
+        f"{r2['worst_late_rate'] * 100:.1f}% of the time against "
+        f"{numbers['avg_late'] * 100:.1f}% for the platform. At the platform "
+        f"average they would have about {r2['fewer']:,.0f} fewer late orders "
+        f"(about {r2['fewer'] / numbers['total_late'] * 100:.0f}% of all). "
+        f"Impact is limited because lateness is spread across many sellers.",
+        [
+            (f"{r2['fewer']:,.0f}", "fewer late orders"),
+            (f"{r2['fewer'] * gap_1star:,.0f}", "fewer 1-star reviews"),
+            (f"{r2['fewer'] * rev_per_late:,.0f} BRL", "revenue on those orders"),
+        ],
+    )
 
-        seller_better_review = (
-            pd.notna(seller_review) and seller_review >= platform_review
-        )
+    rec_card(
+        3,
+        "Plan extra capacity and longer estimates for peak months",
+        f"Nov-Dec 2017 and Feb-Mar 2018 contain "
+        f"{r3['peak_share_orders'] * 100:.0f}% of orders but "
+        f"{r3['peak_share_late'] * 100:.1f}% of late orders "
+        f"({r3['peak_late_rate'] * 100:.1f}% late against "
+        f"{r3['rest_late_rate'] * 100:.1f}% in other months). Action: agree "
+        f"carrier capacity in advance for these months, especially for the "
+        f"worst states, and show customers longer delivery estimates.",
+        [
+            (f"{r3['fewer']:,.0f}", "fewer late orders"),
+            (f"{r3['fewer'] * gap_1star:,.0f}", "fewer 1-star reviews"),
+            (f"{r3['fewer'] * rev_per_late:,.0f} BRL", "revenue on those orders"),
+        ],
+    )
 
-        fig_seller_review = compare_bar(
-            ["Seller", "Platform"],
-            [seller_review, platform_review],
-            [
-                C["green"] if seller_better_review else C["orange"],
-                C["primary"],
+    impact = pd.DataFrame(
+        {
+            "action": [
+                f"Top 5 states",
+                "Worst 10% of sellers",
+                "Peak months",
             ],
-            "Review score comparison",
-            "Average customer rating (1-5 stars)",
-            ".2f",
-            y_range=[0, 5.4],
-            height=360,
-        )
-
-        show_chart(fig_seller_review)
-
-    late_seller_orders = (
-        seller[seller["is_late"]]
-        .sort_values("days_late", ascending=False)
+            "fewer": [r1["top5_fewer"], r2["fewer"], r3["fewer"]],
+        }
     )
 
-    section_head(
-        "schedule",
-        "Late orders for this seller",
-        "Sorted by longest delivery delay",
+    fig_impact = go.Figure(
+        go.Bar(
+            x=impact["fewer"],
+            y=impact["action"],
+            orientation="h",
+            marker_color=[C["primary"], C["orange"], C["green"]],
+            text=[f"{v:,.0f}" for v in impact["fewer"]],
+            textposition="outside",
+            textfont=dict(family=FONT_MONO, size=13, color=C["ink"]),
+            cliponaxis=False,
+            hovertemplate="%{y}: %{x:,.0f} late orders<extra></extra>",
+        )
     )
 
-    if late_seller_orders.empty:
+    style_fig(
+        fig_impact,
+        "Estimated late orders avoided",
+        "If each area reached its comparison level (areas overlap, so do not add them up)",
+        height=340,
+    )
 
-        callout(
-            "success",
-            "check_circle",
-            "This seller has no late orders.",
-        )
+    fig_impact.update_yaxes(autorange="reversed", title_text="Action")
 
-    else:
+    fig_impact.update_xaxes(
+        range=[0, impact["fewer"].max() * 1.2],
+        title_text="Late orders avoided",
+    )
 
-        show_table(
-            late_seller_orders[
-                [
-                    "order_id",
-                    "purchase_date",
-                    "days_late",
-                    "review_score",
-                    "revenue",
-                ]
-            ],
-            column_config={
-                "order_id": st.column_config.TextColumn("Order ID"),
-                "purchase_date": st.column_config.DatetimeColumn(
-                    "Purchase date",
-                    format="YYYY-MM-DD HH:mm",
-                ),
-                "days_late": st.column_config.NumberColumn(
-                    "Days late",
-                    format="%.1f",
-                ),
-                "review_score": st.column_config.NumberColumn(
-                    "Review",
-                    format="%.0f",
-                ),
-                "revenue": st.column_config.NumberColumn(
-                    "Revenue (BRL)",
-                    format="%.2f",
-                ),
-            },
-        )
+    show_chart(fig_impact)
+
+    takeaway(
+        f"Peak-month planning has the biggest estimated effect "
+        f"({r3['fewer']:,.0f} late orders), ahead of the top 5 states "
+        f"({r1['top5_fewer']:,.0f}) and the worst sellers ({r2['fewer']:,.0f})."
+        if r3["fewer"] >= max(r1["top5_fewer"], r2["fewer"])
+        else
+        f"The largest estimated effect is in the top 5 states "
+        f"({r1['top5_fewer']:,.0f} late orders), then peak months "
+        f"({r3['fewer']:,.0f}) and the worst sellers ({r2['fewer']:,.0f})."
+    )
+
+    callout(
+        "warn",
+        "info",
+        "These estimates assume that on-time delivery would give the review "
+        "pattern of on-time orders. The t-test shows an association, not "
+        "proof of cause, so treat them as upper bounds. Late orders carry "
+        f"{numbers['late_revenue'] / 1_000_000:.2f} million BRL "
+        f"({numbers['late_revenue_share'] * 100:.1f}% of revenue); this is "
+        "revenue on orders that arrived late, not revenue lost.",
+    )
+
+    card_html(
+        "Limitations",
+        "What this analysis can and cannot say",
+        "<ul>"
+        "<li>The analysis shows association, not proof of cause: late delivery "
+        "goes with low reviews, but other problems (for example damaged items) "
+        "may travel with late delivery.</li>"
+        "<li>\"Late\" is measured against Olist's own estimated delivery date, "
+        "which is padded (typical orders arrive about 12 days early).</li>"
+        "<li>Revenue is item price only (no freight). The data covers "
+        "Sep 2016 to Aug 2018; 2016 is almost empty, so the trend starts in "
+        "January 2017.</li>"
+        "<li>Delivered orders without a review (0.7%) are excluded from the "
+        "review analysis.</li>"
+        "<li>Seller IDs are anonymised, so sellers can be ranked but not "
+        "named.</li>"
+        "<li>Causes of the spikes (peak months, north-east states) are "
+        "hypotheses; the data does not test them.</li>"
+        "</ul>",
+    )
 
 
 # ============================================================
@@ -2777,14 +4473,14 @@ elif page == "Data Cleaning":
     )
 
     cleaning_steps = [
-        ["01", "Convert date columns", "Dates are needed for delivery calculations", "99,441", "99,441"],
-        ["02", "Keep delivered orders", "Only delivered orders can be late", "99,441", "96,478"],
-        ["03", "Remove missing delivery dates", "Cannot calculate delivery performance", "96,478", "96,470"],
-        ["04", "Aggregate item prices per order", "Prevent duplicated revenue", "96,470", "96,470"],
-        ["05", "Check extreme delays", "Valid extreme observations are retained", "96,470", "96,470"],
-        ["06", "Start monthly trend in Jan 2017", "2016 contains almost no orders", "24 months", "20 months"],
-        ["07", "Keep one review per order", "Prevent duplicated review scores", "99,224", "98,673"],
-        ["08", "Fill missing category names", "Avoid missing product categories", "1,559 missing", ("0 missing", "good")],
+        ["01", "Convert date columns to datetime", "Needed to subtract and resample dates", "99,441", "99,441"],
+        ["02", "Keep delivered orders only", "Only delivered orders can be late", "99,441", "96,478"],
+        ["03", "Drop orders with no delivery date", "Cannot calculate delivery time", "96,478", "96,470"],
+        ["04", "Merge item prices into orders", "Needed revenue per order (sum of item prices)", "96,470", "96,470"],
+        ["05", "Check extreme delays (>30 days late)", "Real late orders are kept in all calculations; delay-size charts are capped at 30 days", "96,470", "96,470"],
+        ["06", "Start monthly trend from Jan 2017", "Sep-Dec 2016 have almost no orders (incomplete start of data)", "24 months", "20 months"],
+        ["07", "Keep one review per order", "Some orders have several reviews", "99,224", "98,673"],
+        ["08", "Fill missing category names", "1,537 items have no category, 22 have no English name", "1,559 missing", ("0 missing", "good")],
     ]
 
     card_html(
@@ -2825,6 +4521,48 @@ elif page == "Data Cleaning":
             "<li>Extreme delivery delays are kept because they are valid observations.</li>"
             "<li>Orders without reviews remain in delivery analysis.</li>"
             "<li>Missing reviews are excluded only from review-score calculations.</li>"
+            "</ul>",
+        )
+
+    very_late_n = int((ALL_ORDERS["days_late"] > 30).sum())
+    late_n = int(ALL_ORDERS["is_late"].sum())
+
+    left, right = st.columns(2, gap="medium")
+
+    with left:
+
+        card_html(
+            "Very long delays (more than 30 days late)",
+            "Kept in every calculation, only capped on the delay-size chart",
+            "<ul>"
+            f"<li>{very_late_n:,} of {len(ALL_ORDERS):,} delivered orders "
+            f"({very_late_n / len(ALL_ORDERS) * 100:.2f}%) were more than 30 "
+            "days late.</li>"
+            f"<li>They are {very_late_n / late_n * 100:.1f}% of all late "
+            f"orders; the longest delay is "
+            f"{ALL_ORDERS['days_late'].max():.0f} days.</li>"
+            f"<li>The median order arrives about "
+            f"{abs(ALL_ORDERS['days_late'].median()):.0f} days before the "
+            "estimate, so Olist's estimates are padded.</li>"
+            "</ul>",
+        )
+
+    with right:
+
+        card_html(
+            "Columns created",
+            "New fields built during cleaning",
+            "<ul>"
+            '<li><span class="code-chip">days_late</span> delivery date minus '
+            "estimated date, in fractional days.</li>"
+            '<li><span class="code-chip">is_late</span> true when '
+            '<span class="code-chip">days_late &gt; 0</span>.</li>'
+            '<li><span class="code-chip">revenue</span> sum of item prices per '
+            "order (freight excluded).</li>"
+            '<li><span class="code-chip">month</span> purchase month, used for '
+            "the trend charts.</li>"
+            '<li><span class="code-chip">category</span> English category name '
+            "with fallbacks.</li>"
             "</ul>",
         )
 
